@@ -1,6 +1,21 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { createCheckout } from "@/lib/shopifyClient";
+import * as THREE from "three";
+
+export interface CachedModelData {
+  file: File | null;
+  geometry: THREE.BufferGeometry | null;
+  stats: {
+    dimensions: string;
+    volume: string;
+    surface: string;
+    weight: string;
+  };
+}
+
+// In-memory session cache so geometries and original File objects are retained across edits
+const sessionModelCache = new Map<string, CachedModelData>();
 
 export interface CartItem {
   id: string;
@@ -26,7 +41,7 @@ export interface CartItem {
 
 interface CartContextType {
   items: CartItem[];
-  addItem: (item: Omit<CartItem, "id">) => boolean;
+  addItem: (item: Omit<CartItem, "id">, modelData?: CachedModelData) => boolean;
   removeItem: (id: string) => void;
   updateQuantity: (id: string, deltaOrExact: number, isDelta?: boolean) => void;
   clearCart: () => void;
@@ -41,9 +56,10 @@ interface CartContextType {
   triggerUpload: () => void;
   editingItem: CartItem | null;
   startEditing: (id: string) => void;
-  updateItem: (id: string, updated: Partial<CartItem>) => void;
+  updateItem: (id: string, updated: Partial<CartItem>, modelData?: CachedModelData) => void;
   cancelEditing: () => void;
-  registerOnStartEdit: (cb: (item: CartItem) => void) => () => void;
+  registerOnStartEdit: (cb: (item: CartItem, modelData?: CachedModelData) => void) => () => void;
+  getModelCache: (id: string) => CachedModelData | undefined;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -65,7 +81,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
   const uploadTriggerRef = useRef<(() => void) | null>(null);
-  const editCallbacksRef = useRef<Set<(item: CartItem) => void>>(new Set());
+  const editCallbacksRef = useRef<Set<(item: CartItem, modelData?: CachedModelData) => void>>(new Set());
 
   // Sync with localStorage
   useEffect(() => {
@@ -88,7 +104,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return items.reduce((sum, item) => sum + (item.weightInGrams * item.quantity), 0);
   }, [items]);
 
-  const addItem = useCallback((newItem: Omit<CartItem, "id">): boolean => {
+  const addItem = useCallback((newItem: Omit<CartItem, "id">, modelData?: CachedModelData): boolean => {
     if (items.length >= MAX_CART_ITEMS) {
       toast.error(`Cart limit reached (maximum ${MAX_CART_ITEMS} items per order). Please checkout or remove an item.`);
       return false;
@@ -101,6 +117,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       totalPriceCents: newItem.pricePerUnitCents * newItem.quantity,
     };
 
+    if (modelData) {
+      sessionModelCache.set(id, modelData);
+    }
+
     setItems((prev) => [fullItem, ...prev]);
     toast.success(`Added "${newItem.fileName}" to your print queue!`);
     setIsOpen(true);
@@ -108,6 +128,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [items.length]);
 
   const removeItem = useCallback((id: string) => {
+    sessionModelCache.delete(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
     setEditingItem((prev) => (prev?.id === id ? null : prev));
     toast.info("Item removed from queue.");
@@ -128,6 +149,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const clearCart = useCallback(() => {
+    sessionModelCache.clear();
     setItems([]);
     setEditingItem(null);
   }, []);
@@ -137,6 +159,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const triggerUpload = useCallback(() => {
+    setEditingItem(null);
     setIsOpen(false);
     if (uploadTriggerRef.current) {
       setTimeout(() => {
@@ -145,7 +168,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const registerOnStartEdit = useCallback((cb: (item: CartItem) => void) => {
+  const registerOnStartEdit = useCallback((cb: (item: CartItem, modelData?: CachedModelData) => void) => {
     editCallbacksRef.current.add(cb);
     return () => {
       editCallbacksRef.current.delete(cb);
@@ -157,11 +180,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!found) return;
     setEditingItem(found);
     setIsOpen(false);
-    editCallbacksRef.current.forEach((cb) => cb(found));
+    const cachedModel = sessionModelCache.get(id);
+    editCallbacksRef.current.forEach((cb) => cb(found, cachedModel));
     toast.info(`Editing specs for "${found.fileName}"`);
   }, [items]);
 
-  const updateItem = useCallback((id: string, updated: Partial<CartItem>) => {
+  const updateItem = useCallback((id: string, updated: Partial<CartItem>, modelData?: CachedModelData) => {
+    if (modelData) {
+      sessionModelCache.set(id, modelData);
+    }
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
@@ -178,6 +205,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cancelEditing = useCallback(() => {
     setEditingItem(null);
     setIsOpen(true);
+  }, []);
+
+  const getModelCache = useCallback((id: string) => {
+    return sessionModelCache.get(id);
   }, []);
 
   const checkoutCart = useCallback(async () => {
@@ -260,6 +291,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateItem,
         cancelEditing,
         registerOnStartEdit,
+        getModelCache,
       }}
     >
       {children}

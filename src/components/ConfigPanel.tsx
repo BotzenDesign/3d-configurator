@@ -52,6 +52,7 @@ interface ConfigPanelProps {
   modelStats: { dimensions: string; volume: string; surface: string; weight: string };
   modelName?: string;
   uploadedFile?: File | null;
+  uploadedGeometry?: any;
   isOversized: boolean;
 }
 
@@ -63,6 +64,7 @@ export default function ConfigPanel({
   modelStats,
   modelName = "bear.stl",
   uploadedFile: externalFile = null,
+  uploadedGeometry = null,
   isOversized,
 }: ConfigPanelProps) {
   const { addItem, setIsOpen, items, editingItem, updateItem, cancelEditing } = useCart();
@@ -83,9 +85,8 @@ export default function ConfigPanel({
   // Quantity
   const [quantity, setQuantity] = useState(1);
 
-  // File state
-  const [ownUploadedFile, setOwnUploadedFile] = useState<File | null>(null);
-  const activeFile = ownUploadedFile ?? externalFile;
+  // File state: direct single source of truth from props
+  const activeFile = externalFile;
 
   // Cart state
   const [isAddingToCart, setIsAddingToCart] = useState(false);
@@ -223,7 +224,9 @@ export default function ConfigPanel({
   };
 
   const handleFileAccepted = (file: File) => {
-    setOwnUploadedFile(file);
+    if (editingItem) {
+      cancelEditing();
+    }
     onFileUpload(file);
     setCartError(null);
   };
@@ -291,10 +294,43 @@ export default function ConfigPanel({
       const weightInGrams = parseFloat(quote?.display.weight ?? modelStats.weight) || 0;
 
       if (editingItem) {
-        updateItem(editingItem.id, {
+        updateItem(
+          editingItem.id,
+          {
+            title: `Custom 3D Print - ${modelName}`,
+            fileName: modelName,
+            ...(fileUrl ? { fileUrl } : {}),
+            printType,
+            materialName: currentMaterial?.label || "Unknown",
+            color: availableColors[colorIdx] || "Unknown",
+            infill: `${effectiveInfill}%`,
+            dimensions: modelStats.dimensions,
+            weightDisplay: quote?.display.weight ?? modelStats.weight,
+            weightInGrams,
+            printTime: quote?.display.printTime ?? "N/A",
+            volume: modelStats.volume,
+            printability: quote ? `${quote.printabilityGrade}` : "N/A",
+            customNote: customNote.trim(),
+            isOversized,
+            quantity,
+            pricePerUnitCents: unitPriceCents,
+            totalPriceCents: unitPriceCents * quantity,
+          },
+          {
+            file: activeFile,
+            geometry: uploadedGeometry,
+            stats: modelStats,
+          }
+        );
+        setCustomNote("");
+        return;
+      }
+
+      const added = addItem(
+        {
           title: `Custom 3D Print - ${modelName}`,
           fileName: modelName,
-          ...(fileUrl ? { fileUrl } : {}),
+          fileUrl,
           printType,
           materialName: currentMaterial?.label || "Unknown",
           color: availableColors[colorIdx] || "Unknown",
@@ -310,31 +346,13 @@ export default function ConfigPanel({
           quantity,
           pricePerUnitCents: unitPriceCents,
           totalPriceCents: unitPriceCents * quantity,
-        });
-        setCustomNote("");
-        return;
-      }
-
-      const added = addItem({
-        title: `Custom 3D Print - ${modelName}`,
-        fileName: modelName,
-        fileUrl,
-        printType,
-        materialName: currentMaterial?.label || "Unknown",
-        color: availableColors[colorIdx] || "Unknown",
-        infill: `${effectiveInfill}%`,
-        dimensions: modelStats.dimensions,
-        weightDisplay: quote?.display.weight ?? modelStats.weight,
-        weightInGrams,
-        printTime: quote?.display.printTime ?? "N/A",
-        volume: modelStats.volume,
-        printability: quote ? `${quote.printabilityGrade}` : "N/A",
-        customNote: customNote.trim(),
-        isOversized,
-        quantity,
-        pricePerUnitCents: unitPriceCents,
-        totalPriceCents: unitPriceCents * quantity,
-      });
+        },
+        {
+          file: activeFile,
+          geometry: uploadedGeometry,
+          stats: modelStats,
+        }
+      );
 
       if (added) {
         setCustomNote("");
@@ -566,23 +584,40 @@ export default function ConfigPanel({
         <button
           id="shopify-add-to-cart-btn"
           onClick={handleAddToCart}
-          disabled={isAddingToCart}
+          disabled={isAddingToCart || isQuoteLoading || !activeFile || (!isOversized && !customNote.trim() && !quote)}
           className="w-full bg-primary text-primary-foreground py-3 rounded-lg font-bold text-sm
                      hover:opacity-90 transition-opacity flex items-center justify-center gap-2
                      disabled:opacity-60 disabled:cursor-not-allowed shadow-md"
         >
           {isAddingToCart ? (
             <><Loader2 size={16} className="animate-spin" /> {editingItem ? "Saving Changes..." : "Adding to Queue..."}</>
+          ) : isQuoteLoading ? (
+            <><Loader2 size={16} className="animate-spin" /> Calculating Price...</>
           ) : editingItem ? (
             <><Check size={16} /> Save Changes to Queue</>
           ) : isOversized ? (
             <><Mail size={16} /> Request Manual Review</>
           ) : customNote.trim() !== "" ? (
             <><Mail size={16} /> Request Custom Order</>
+          ) : !activeFile ? (
+            <><AlertCircle size={16} /> Upload 3D File First</>
+          ) : !quote ? (
+            <><AlertCircle size={16} /> Price Unavailable</>
           ) : (
             <><ShoppingCart size={16} /> Add to Print Queue (+)</>
           )}
         </button>
+
+        {editingItem && (
+          <button
+            type="button"
+            onClick={cancelEditing}
+            className="w-full bg-secondary hover:bg-secondary/80 text-foreground py-2 rounded-lg font-semibold text-xs
+                       transition-colors flex items-center justify-center gap-1.5 border border-border"
+          >
+            Cancel Editing
+          </button>
+        )}
 
         {items.length > 0 && (
           <button

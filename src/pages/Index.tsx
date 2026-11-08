@@ -47,15 +47,6 @@ export default function Index() {
     });
   }, [registerUploadTrigger]);
 
-  useEffect(() => {
-    return registerOnStartEdit((item) => {
-      setModelName(item.fileName);
-      setColor(item.color);
-      setPrintType(item.printType);
-      if (isMobile) setMobileTab("config");
-    });
-  }, [registerOnStartEdit, isMobile]);
-
   const handleFileUpload = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -88,6 +79,40 @@ export default function Index() {
     };
     reader.readAsArrayBuffer(file);
   }, [isMobile]);
+
+  useEffect(() => {
+    return registerOnStartEdit(async (item, cachedModel) => {
+      setModelName(item.fileName);
+      setColor(item.color);
+      setPrintType(item.printType);
+
+      if (cachedModel && cachedModel.geometry) {
+        setUploadedGeometry(cachedModel.geometry);
+        setUploadedFile(cachedModel.file);
+        setStats(cachedModel.stats);
+        setModelType("upload");
+      } else if (item.fileUrl) {
+        // Fallback for reloaded sessions: fetch file from storage URL and parse
+        try {
+          toast.loading(`Loading "${item.fileName}" into build space...`, { id: "loading-model" });
+          const res = await fetch(item.fileUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            const file = new File([blob], item.fileName, { type: 'application/octet-stream' });
+            handleFileUpload(file);
+            toast.success(`Loaded "${item.fileName}" into build space`, { id: "loading-model" });
+          } else {
+            toast.error("Failed to load 3D model file", { id: "loading-model" });
+          }
+        } catch (e) {
+          console.error("Failed to restore 3D model from storage URL:", e);
+          toast.error("Failed to load 3D model file", { id: "loading-model" });
+        }
+      }
+
+      if (isMobile) setMobileTab("viewer");
+    });
+  }, [registerOnStartEdit, isMobile, handleFileUpload]);
 
   // Load the default model on mount
   useEffect(() => {
@@ -185,6 +210,7 @@ export default function Index() {
                 modelStats={displayStats}
                 modelName={modelName}
                 uploadedFile={uploadedFile}
+                uploadedGeometry={uploadedGeometry}
                 isOversized={isOversized}
               />
             </div>
@@ -226,6 +252,7 @@ export default function Index() {
           modelStats={displayStats}
           modelName={modelName}
           uploadedFile={uploadedFile}
+          uploadedGeometry={uploadedGeometry}
           isOversized={isOversized}
         />
         <div className="flex-1 relative">

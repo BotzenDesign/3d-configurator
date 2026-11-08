@@ -84,7 +84,7 @@ export function useQuote({
   infill,
   quantity,
   layerHeight = 0.2,
-  debounceMs = 600,
+  debounceMs = 500,
 }: UseQuoteOptions): UseQuoteReturn {
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -95,15 +95,14 @@ export function useQuote({
   const fetchQuote = useCallback(async () => {
     if (!file) {
       setQuote(null);
+      setIsLoading(false);
       return;
     }
 
-    // Cancel previous request
+    // Cancel previous in-flight request
     abortRef.current?.abort();
-    abortRef.current = new AbortController();
-
-    setIsLoading(true);
-    setError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
       const form = new FormData();
@@ -127,7 +126,7 @@ export function useQuote({
           'apikey': anonKey
         },
         body: form,
-        signal: abortRef.current.signal,
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -136,24 +135,45 @@ export function useQuote({
       }
 
       const data = await res.json();
-      setQuote(data.quote);
+      if (!controller.signal.aborted) {
+        setQuote(data.quote);
+      }
     } catch (err: any) {
-      if (err.name !== 'AbortError') {
+      if (!controller.signal.aborted && err.name !== 'AbortError') {
         setError(err.message || 'Failed to get quote');
       }
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   }, [file, material, infill, quantity, layerHeight]);
 
-  // Debounced effect
+  // Immediately invalidate stale quote whenever inputs change, and debounce the fetch
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(fetchQuote, debounceMs);
+    abortRef.current?.abort();
+
+    if (!file) {
+      setQuote(null);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    // Clear stale quote immediately and show calculating state
+    setQuote(null);
+    setIsLoading(true);
+    setError(null);
+
+    debounceRef.current = setTimeout(() => {
+      fetchQuote();
+    }, debounceMs);
+
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [fetchQuote, debounceMs]);
+  }, [fetchQuote, debounceMs, file]);
 
   return { quote, isLoading, error, refetch: fetchQuote };
 }
