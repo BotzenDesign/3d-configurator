@@ -257,7 +257,7 @@ export default function ConfigPanel({
         `Please let me know how to proceed.\r\n\r\n` +
         `Thank you.`
       );
-      window.location.href = `mailto:info@botzendesign.com?subject=${subject}&body=${body}`;
+      window.location.href = `mailto:info@botzen.com?subject=${subject}&body=${body}`;
       return;
     }
 
