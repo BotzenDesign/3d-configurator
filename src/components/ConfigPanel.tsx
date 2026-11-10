@@ -17,6 +17,23 @@ const BUILD_VOLUME = {
   SLA: { l: 200, w: 125, h: 210 },
 } as const;
 
+async function uploadModelFile(file: File): Promise<string> {
+  const fileExt = file.name.split('.').pop();
+  const uniqueId = Date.now() + '-' + Math.random().toString(36).substring(2, 9);
+  const filePath = `${uniqueId}.${fileExt}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('3d_models')
+    .upload(filePath, file, { cacheControl: '3600', upsert: false });
+
+  if (uploadError) {
+    throw new Error(`Failed to upload file to storage: ${uploadError.message}. Make sure '3d_models' bucket is created and public.`);
+  }
+
+  const { data } = supabase.storage.from('3d_models').getPublicUrl(filePath);
+  return data.publicUrl;
+}
+
 // ── Color hex map ─────────────────────────────────────────────────────────────
 const COLOR_HEX: Record<string, string> = {
   "Red":             "#e53935",
@@ -234,61 +251,46 @@ export default function ConfigPanel({
   // ── Checkout ────────────────────────────────────────────────────────────────
   const handleAddToCart = async () => {
     setCartError(null);
-    if (!activeFile && !quote) {
+    if (!activeFile) {
       setCartError("Please upload a 3D file first to generate a quote.");
       return;
     }
 
     const hasCustomNote = customNote.trim() !== "";
     if (isOversized || hasCustomNote) {
-      const subject = encodeURIComponent(`Manual Review Request: Custom 3D Print - ${modelName}`);
-      const reason = isOversized ? "an oversized part" : "a custom order request";
-      const body = encodeURIComponent(
-        `Hi Botzen team,\r\n\r\n` +
-        (hasCustomNote ? `Customer Note:\r\n"${customNote.trim()}"\r\n\r\n` : "") +
-        `I would like to request a manual review for ${reason}.\r\n\r\n` +
-        `Order Details:\r\n` +
-        `- File: ${modelName}\r\n` +
-        `- Dimensions: ${modelStats.dimensions}\r\n` +
-        `- Print Type: ${printType}\r\n` +
-        `- Material: ${currentMaterial?.label || "Unknown"}\r\n` +
-        `- Color: ${availableColors[colorIdx] || "Unknown"}\r\n` +
-        `- Quantity: ${quantity}\r\n\r\n` +
-        `Please let me know how to proceed.\r\n\r\n` +
-        `Thank you.`
-      );
-      window.location.href = `mailto:info@botzen.com?subject=${subject}&body=${body}`;
+      setIsAddingToCart(true);
+      try {
+        const fileUrl = await uploadModelFile(activeFile);
+        const subject = encodeURIComponent(`Manual Review Request: Custom 3D Print - ${modelName}`);
+        const reason = isOversized ? "an oversized part" : "a custom order request";
+        const body = encodeURIComponent(
+          `Hi Botzen team,\r\n\r\n` +
+          (hasCustomNote ? `Customer Note:\r\n"${customNote.trim()}"\r\n\r\n` : "") +
+          `I would like to request a manual review for ${reason}.\r\n\r\n` +
+          `Order Details:\r\n` +
+          `- File: ${activeFile.name}\r\n` +
+          `- 3D file download: ${fileUrl}\r\n` +
+          `- Dimensions: ${modelStats.dimensions}\r\n` +
+          `- Print Type: ${printType}\r\n` +
+          `- Material: ${currentMaterial?.label || "Unknown"}\r\n` +
+          `- Color: ${availableColors[colorIdx] || "Unknown"}\r\n` +
+          `- Quantity: ${quantity}\r\n\r\n` +
+          `Please let me know how to proceed.\r\n\r\n` +
+          `Thank you.`
+        );
+        window.location.href = `mailto:info@botzen.com?subject=${subject}&body=${body}`;
+      } catch (err) {
+        setCartError(err instanceof Error ? err.message : "Failed to upload the 3D file.");
+      } finally {
+        setIsAddingToCart(false);
+      }
       return;
     }
 
     setIsAddingToCart(true);
     setCartError(null);
     try {
-      let fileUrl = "";
-      if (activeFile) {
-        const fileExt = activeFile.name.split('.').pop();
-        const uniqueId = Date.now() + '-' + Math.random().toString(36).substring(2, 9);
-        const filePath = `${uniqueId}.${fileExt}`;
-        
-        const { error: uploadError } = await supabase.storage
-          .from('3d_models')
-          .upload(filePath, activeFile, {
-            cacheControl: '3600',
-            upsert: false
-          });
-          
-        if (uploadError) {
-          console.error("Storage upload error:", uploadError);
-          // If the bucket doesn't exist, this will throw an error to the user
-          throw new Error(`Failed to upload file to storage: ${uploadError.message}. Make sure '3d_models' bucket is created and public.`);
-        }
-        
-        const { data: publicUrlData } = supabase.storage
-          .from('3d_models')
-          .getPublicUrl(filePath);
-          
-        fileUrl = publicUrlData.publicUrl;
-      }
+      const fileUrl = await uploadModelFile(activeFile);
 
       const unitPriceCents = Math.round((quote?.perUnitUsd ?? 0) * 100);
       const weightInGrams = parseFloat(quote?.display.weight ?? modelStats.weight) || 0;
@@ -564,6 +566,12 @@ export default function ConfigPanel({
             <strong>Oversized Part:</strong> This model exceeds the standard {printType} build volume ({BUILD_VOLUME[printType].l}x{BUILD_VOLUME[printType].w}x{BUILD_VOLUME[printType].h}mm). Your order will be submitted for manual review.
           </p>
         </div>
+      )}
+
+      {isOversized && (
+        <p className="px-4 mt-2 text-xs text-muted-foreground">
+          Your 3D file will be uploaded and its download link added to the email. Send the email to complete your request.
+        </p>
       )}
 
       {/* ── Custom Order Note ─────────────────────────────────────────────────── */}
