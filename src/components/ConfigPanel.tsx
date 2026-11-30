@@ -11,11 +11,7 @@ import { useCart } from "@/context/CartContext";
 // ── Print Type ────────────────────────────────────────────────────────────────
 type PrintType = "FDM" | "SLA";
 
-// ── Build Volume Constants ───────────────────────────────────────────────
-const BUILD_VOLUME = {
-  FDM: { l: 330, w: 240, h: 300 },
-  SLA: { l: 200, w: 125, h: 210 },
-} as const;
+import {type BuildVolume} from "@/lib/buildVolume";
 
 async function uploadModelFile(file: File): Promise<string> {
   const fileExt = file.name.split('.').pop();
@@ -71,6 +67,7 @@ interface ConfigPanelProps {
   uploadedFile?: File | null;
   uploadedGeometry?: any;
   isOversized: boolean;
+  buildVolume: BuildVolume;
 }
 
 export default function ConfigPanel({
@@ -83,6 +80,7 @@ export default function ConfigPanel({
   uploadedFile: externalFile = null,
   uploadedGeometry = null,
   isOversized,
+  buildVolume,
 }: ConfigPanelProps) {
   const { addItem, setIsOpen, items, editingItem, updateItem, cancelEditing } = useCart();
 
@@ -451,9 +449,7 @@ export default function ConfigPanel({
 
         {/* Build volume info */}
         <div className="text-[10px] text-muted-foreground/60 text-center tracking-wide">
-          {printType === "FDM"
-            ? "Max build: 330L × 240W × 300H mm"
-            : "Max build: 200L × 125W × 210H mm"}
+          {`Max build: ${buildVolume.x}L × ${buildVolume.y}W × ${buildVolume.z}H mm`}
         </div>
 
         {loadingMaterials ? (
@@ -563,7 +559,7 @@ export default function ConfigPanel({
         <div className="mx-4 mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-2">
           <AlertCircle size={16} className="text-amber-500 mt-0.5 flex-shrink-0" />
           <p className="text-xs text-amber-500 leading-snug">
-            <strong>Oversized Part:</strong> This model exceeds the standard {printType} build volume ({BUILD_VOLUME[printType].l}x{BUILD_VOLUME[printType].w}x{BUILD_VOLUME[printType].h}mm). Your order will be submitted for manual review.
+            <strong>Oversized Part:</strong> This model exceeds the standard {printType} build volume ({buildVolume.x}x{buildVolume.y}x{buildVolume.z}mm). Your order will be submitted for manual review.
           </p>
         </div>
       )}

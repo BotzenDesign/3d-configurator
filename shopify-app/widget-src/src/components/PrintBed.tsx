@@ -1,24 +1,23 @@
 import { useRef } from "react";
 import * as THREE from "three";
 import { Html } from "@react-three/drei";
+import {type BuildVolume} from "@/lib/buildVolume";
 
-const BUILD_VOLUME = {
-  FDM: { l: 330, w: 240, h: 300 },
-  SLA: { l: 200, w: 125, h: 210 },
-} as const;
 
 interface PrintBedProps {
   printType?: "FDM" | "SLA";
+  buildVolume: BuildVolume;
 }
 
-export default function PrintBed({ printType = "FDM" }: PrintBedProps) {
+export default function PrintBed({ printType = "FDM", buildVolume }: PrintBedProps) {
   const ref = useRef<THREE.Group>(null);
 
   // Determine actual build volume dimensions
-  const vol = BUILD_VOLUME[printType];
+  const vol = { l: buildVolume.x, w: buildVolume.y, h: buildVolume.z };
   const GRID_SIZE_X = vol.l;
   const GRID_SIZE_Z = vol.w;
-  const GRID_DIVISIONS = Math.floor(Math.max(GRID_SIZE_X, GRID_SIZE_Z) / 10);
+  // Limit scene complexity for large-format printers.
+  const gridStep = Math.max(10, Math.ceil(Math.max(GRID_SIZE_X, GRID_SIZE_Z) / 600) * 10);
 
   return (
     <group ref={ref} position={[0, -0.5, 0]}>
@@ -31,15 +30,15 @@ export default function PrintBed({ printType = "FDM" }: PrintBedProps) {
       {/* Rectangular Grid Lines */}
       <group position={[0, 0.01, 0]}>
         {/* Horizontal lines */}
-        {Array.from({ length: Math.floor(GRID_SIZE_Z / 10) + 1 }).map((_, i) => (
-          <mesh key={`h-${i}`} position={[0, 0, (i * 10) - (GRID_SIZE_Z / 2)]}>
+        {Array.from({ length: Math.floor(GRID_SIZE_Z / gridStep) + 1 }).map((_, i) => (
+          <mesh key={`h-${i}`} position={[0, 0, (i * gridStep) - (GRID_SIZE_Z / 2)]}>
             <boxGeometry args={[GRID_SIZE_X, 0.05, 0.1]} />
             <meshBasicMaterial color="#0b0909ff" transparent opacity={0.15} />
           </mesh>
         ))}
         {/* Vertical lines */}
-        {Array.from({ length: Math.floor(GRID_SIZE_X / 10) + 1 }).map((_, i) => (
-          <mesh key={`v-${i}`} position={[(i * 10) - (GRID_SIZE_X / 2), 0, 0]}>
+        {Array.from({ length: Math.floor(GRID_SIZE_X / gridStep) + 1 }).map((_, i) => (
+          <mesh key={`v-${i}`} position={[(i * gridStep) - (GRID_SIZE_X / 2), 0, 0]}>
             <boxGeometry args={[0.1, 0.05, GRID_SIZE_Z]} />
             <meshBasicMaterial color="#0b0909ff" transparent opacity={0.15} />
           </mesh>

@@ -24,6 +24,7 @@ import { Suspense, useMemo, useEffect, useRef, useState, useCallback } from "rea
 import * as THREE from "three";
 import { useDeviceCapabilities, type DeviceCapabilities } from "@/hooks/useDeviceCapabilities";
 import { simplifyGeometry } from "@/lib/lodSystem";
+import {type BuildVolume} from "@/lib/buildVolume";
 
 // ── Types ────────────────────────────────────────────────────────────────
 interface ModelViewerProps {
@@ -32,13 +33,9 @@ interface ModelViewerProps {
   geometry: THREE.BufferGeometry | null;
   printType?: "FDM" | "SLA";
   realDimensions?: string; // e.g. "102mm x 152mm x 155mm" from STL parser
+  buildVolume: BuildVolume;
 }
 
-// ── Build Volume Constants ───────────────────────────────────────────────
-const BUILD_VOLUME = {
-  FDM: { l: 330, w: 240, h: 300 },
-  SLA: { l: 200, w: 125, h: 210 },
-} as const;
 
 // ── Auto-Fit Camera ──────────────────────────────────────────────────────
 function AutoFitCamera({ boundingBox }: { boundingBox: THREE.Box3 | null }) {
@@ -336,7 +333,7 @@ function ViewerToolbar({
 }
 
 // ── Main Viewer ──────────────────────────────────────────────────────────
-export default function ModelViewer({ modelType, color, geometry, printType = "FDM", realDimensions }: ModelViewerProps) {
+export default function ModelViewer({ modelType, color, geometry, printType = "FDM", realDimensions, buildVolume }: ModelViewerProps) {
   const device = useDeviceCapabilities();
   const [showDimensions, setShowDimensions] = useState(!device.isMobile);
   const [showWireframe, setShowWireframe] = useState(false);
@@ -345,8 +342,6 @@ export default function ModelViewer({ modelType, color, geometry, printType = "F
   const [modelBounds, setModelBounds] = useState<THREE.Box3 | null>(null);
   const [cameraResetKey, setCameraResetKey] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
-
-  const bv = BUILD_VOLUME[printType];
 
   const handleBoundsComputed = useCallback((box: THREE.Box3) => {
     setModelBounds(box);
@@ -413,7 +408,7 @@ export default function ModelViewer({ modelType, color, geometry, printType = "F
             {/* Environment — skip on low-end devices */}
             {device.enableEnvironment && <Environment preset="studio" />}
 
-            <PrintBed printType={printType} />
+            <PrintBed printType={printType} buildVolume={buildVolume} />
 
             {/* Contact shadows — skip on low-end devices */}
             {device.enableShadows && (

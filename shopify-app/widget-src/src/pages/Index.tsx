@@ -11,6 +11,8 @@ import { parse3MF } from "@/lib/threemfParser";
 import { validate3DFile } from "@/utils/fileValidation";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
+import { useBuildVolumes } from "@/hooks/useBuildVolumes";
+import {modelFitsBuildVolume,parseDimensionString} from "@/lib/buildVolume";
 
 // Preset model STL URLs (served from /public/models/)
 const PRESET_MODELS: Record<string, string> = {
@@ -37,6 +39,9 @@ export default function Index({ isWidget = false, shopDomain = "" }: { isWidget?
   const [mobileTab, setMobileTab] = useState<"viewer" | "config">("viewer");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
+  const buildVolumes = useBuildVolumes();
+  const dimensions = parseDimensionString(stats.dimensions);
+  const isOversized = dimensions ? !modelFitsBuildVolume(dimensions, buildVolumes[printType]) : false;
 
   const handleFileUpload = useCallback((file: File) => {
     const reader = new FileReader();
@@ -144,6 +149,7 @@ export default function Index({ isWidget = false, shopDomain = "" }: { isWidget?
                 geometry={uploadedGeometry}
                 printType={printType}
                 realDimensions={stats.dimensions}
+                buildVolume={buildVolumes[printType]}
               />
               <ModelStats {...stats} modelName={modelName} />
               <ModelSelector
@@ -162,6 +168,8 @@ export default function Index({ isWidget = false, shopDomain = "" }: { isWidget?
                 modelStats={stats}
                 modelName={modelName}
                 uploadedFile={uploadedFile}
+                buildVolume={buildVolumes[printType]}
+                isOversized={isOversized}
               />
             </div>
           )}
@@ -200,6 +208,8 @@ export default function Index({ isWidget = false, shopDomain = "" }: { isWidget?
           modelStats={stats}
           modelName={modelName}
           uploadedFile={uploadedFile}
+          buildVolume={buildVolumes[printType]}
+          isOversized={isOversized}
         />
         <div className="flex-1 relative">
           <ModelViewer
@@ -208,6 +218,7 @@ export default function Index({ isWidget = false, shopDomain = "" }: { isWidget?
             geometry={uploadedGeometry}
             printType={printType}
             realDimensions={stats.dimensions}
+                buildVolume={buildVolumes[printType]}
           />
           <ModelStats {...stats} modelName={modelName} />
           <ModelSelector

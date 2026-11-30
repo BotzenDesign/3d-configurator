@@ -12,6 +12,8 @@ import { validate3DFile } from "@/utils/fileValidation";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
 import { useCart } from "@/context/CartContext";
+import { useBuildVolumes } from "@/hooks/useBuildVolumes";
+import { modelFitsBuildVolume, parseDimensionString } from "@/lib/buildVolume";
 
 // Preset model STL URLs (served from /public/models/)
 const PRESET_MODELS: Record<string, string> = {
@@ -40,6 +42,7 @@ export default function Index() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
   const { registerUploadTrigger, registerOnStartEdit } = useCart();
+  const buildVolumes = useBuildVolumes();
 
   useEffect(() => {
     registerUploadTrigger(() => {
@@ -138,18 +141,9 @@ export default function Index() {
   };
 
   const isOversized = useMemo(() => {
-    if (!stats.dimensions || stats.dimensions === "0mm x 0mm x 0mm") return false;
-    const dims = stats.dimensions.split('x').map(s => parseFloat(s)).filter(n => !isNaN(n));
-    if (dims.length !== 3) return false;
-    
-    // Sort dimensions so that we check if the part CAN fit inside the bounding box in any orthogonal orientation
-    const bv = printType === "FDM" ? { l: 330, w: 240, h: 300 } : { l: 200, w: 125, h: 210 };
-    const bedDims = [bv.l, bv.w, bv.h].sort((a, b) => a - b);
-    const partDims = dims.sort((a, b) => a - b);
-    
-    // Check if the part's smallest dimension fits in the bed's smallest dimension, etc.
-    return partDims[0] > bedDims[0] || partDims[1] > bedDims[1] || partDims[2] > bedDims[2];
-  }, [stats.dimensions, printType]);
+    const dims = parseDimensionString(stats.dimensions);
+    return dims ? !modelFitsBuildVolume(dims, buildVolumes[printType]) : false;
+  }, [stats.dimensions, printType, buildVolumes]);
 
   // ── Mobile Layout ──────────────────────────────────────────────────────
   if (isMobile) {
@@ -191,6 +185,7 @@ export default function Index() {
                 geometry={uploadedGeometry}
                 printType={printType}
                 realDimensions={stats.dimensions}
+                buildVolume={buildVolumes[printType]}
               />
               <ModelStats {...displayStats} modelName={modelName} />
               <ModelSelector
@@ -212,6 +207,7 @@ export default function Index() {
                 uploadedFile={uploadedFile}
                 uploadedGeometry={uploadedGeometry}
                 isOversized={isOversized}
+                buildVolume={buildVolumes[printType]}
               />
             </div>
           )}
@@ -254,6 +250,7 @@ export default function Index() {
           uploadedFile={uploadedFile}
           uploadedGeometry={uploadedGeometry}
           isOversized={isOversized}
+          buildVolume={buildVolumes[printType]}
         />
         <div className="flex-1 relative">
           <ModelViewer
@@ -263,6 +260,7 @@ export default function Index() {
             printType={printType}
             realDimensions={stats.dimensions}
             isOversized={isOversized}
+            buildVolume={buildVolumes[printType]}
           />
           <ModelStats {...displayStats} modelName={modelName} />
           <ModelSelector

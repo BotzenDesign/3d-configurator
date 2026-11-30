@@ -613,13 +613,8 @@ function assessPrintability(
     suggestions.push('Thicken thin sections to at least 1.2mm for reliable printing.');
   }
 
-  // Bounding box printability (most FDM beds are 200×200mm or more)
-  const FDM_BED = 200;
-  if (bbox.size.x > FDM_BED || bbox.size.y > FDM_BED) {
-    score -= 10;
-    issues.push(`Model footprint (${bbox.size.x.toFixed(0)}×${bbox.size.y.toFixed(0)}mm) exceeds standard FDM build plate.`);
-    suggestions.push('Consider splitting or scaling the model for standard FDM printers.');
-  }
+  // Actual printer build-volume checks are applied later in the request,
+  // after the chosen material reveals whether this is FDM or SLA.
 
   // Very large models
   if (volume > 1_000_000) { // > 1000 cm³
@@ -1403,7 +1398,26 @@ Deno.serve(async (req) => {
     const fileType = validation.metadata!.fileType as "STL" | "OBJ" | "3MF";
     const geometry = await geometryAnalysisService.analyzeBuffer(fileBuffer, fileType);
 
-    // 3. Material & Time Estimation
+    // 3. Active printer build-volume check (server-side printability advisory).
+    const material = MATERIALS[materialId];
+    const technology = material?.isResin ? "sla" : "fdm";
+    const defaults = technology === "sla" ? [200, 125, 210] : [330, 240, 300];
+    const buildVolumeMm = (["x", "y", "z"] as const).map((axis, i) => {
+      const raw = settingsMap[`build_volume_${technology}_${axis}_mm`];
+      const n = Number(raw);
+      return raw !== undefined && raw !== null && Number.isFinite(n) && n > 0 && n <= 10000 ? n : defaults[i];
+    });
+    const modelDimensions = [geometry.boundingBox.size.x, geometry.boundingBox.size.y, geometry.boundingBox.size.z].sort((a, b) => a - b);
+    const maxDimensions = [...buildVolumeMm].sort((a, b) => a - b);
+    const exceedsBuildVolume = modelDimensions.some((v, i) => v > maxDimensions[i]);
+    if (exceedsBuildVolume) {
+      geometry.printability.score = Math.max(0, geometry.printability.score - 10);
+      geometry.printability.grade = geometry.printability.score >= 90 ? "EXCELLENT" : geometry.printability.score >= 70 ? "GOOD" : geometry.printability.score >= 50 ? "WARNING" : "FAIL";
+      geometry.printability.issues.push(`Part exceeds configured ${technology.toUpperCase()} printer build volume (${buildVolumeMm.join("×")}mm).`);
+      geometry.printability.suggestions.push("Contact the print shop about alternative printers, scaling or splitting the model.");
+    }
+
+    // 4. Material & Time Estimation
     const estimation = materialEstimationEngine.estimate({
       volumeCm3: geometry.volumeCm3,
       surfaceAreaCm2: geometry.surfaceAreaCm2,
@@ -1426,6 +1440,7 @@ Deno.serve(async (req) => {
         validation,
         geometry,
         estimation,
+        buildVolume: {technology: technology.toUpperCase(), dimensionsMm: buildVolumeMm, oversized: exceedsBuildVolume},
         quote,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
