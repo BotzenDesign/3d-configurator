@@ -24,6 +24,8 @@ import {
 } from "@shopify/polaris";
 import { PlusIcon, EditIcon, DeleteIcon, DuplicateIcon } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
+import BuildVolumeSettings from "../components/BuildVolumeSettings";
+import { orderGlobalSettings } from "../lib/order-settings.mjs";
 
 // ── Shared secret (must match api.admin.jsx) ───────────────────────────────────
 const ADMIN_SECRET = "polar3d-admin-secret";
@@ -438,6 +440,7 @@ export default function AdminDashboard() {
             {/* ── Settings Tab ──────────────────────────────────────────── */}
             {selectedTab === 1 && (
               <BlockStack gap="500">
+                <BuildVolumeSettings />
                 {settings.length === 0 ? (
                   <Banner tone="warning">
                     No settings found. Run{" "}
@@ -445,7 +448,7 @@ export default function AdminDashboard() {
                     seed the app settings.
                   </Banner>
                 ) : (
-                  settings.map((setting) => (
+                  orderGlobalSettings(settings.filter((setting) => !setting.key.startsWith("build_volume_"))).map((setting) => (
                     <BlockStack gap="200" key={setting.key}>
                       <Text variant="headingSm" fontWeight="semibold">
                         {setting.key.replace(/_/g, " ")}

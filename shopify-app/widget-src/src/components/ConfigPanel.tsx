@@ -5,7 +5,9 @@ import { useQuote } from "@/hooks/useQuote";
 import PriceBreakdown from "./PriceBreakdown";
 import FileUploadComponent from "./FileUploadComponent";
 import ErrorBoundary from "./ErrorBoundary";
-import { supabase } from "@/integrations/supabase/client";
+import { createClient } from "@supabase/supabase-js";
+import { WidgetConfig } from "../../widget-main";
+import {type BuildVolume} from "@/lib/buildVolume";
 
 // ── Print Type ────────────────────────────────────────────────────────────────
 type PrintType = "FDM" | "SLA";
@@ -43,6 +45,8 @@ interface ConfigPanelProps {
   modelStats: { dimensions: string; volume: string; surface: string; weight: string };
   modelName?: string;
   uploadedFile?: File | null;
+  buildVolume: BuildVolume;
+  isOversized: boolean;
 }
 
 export default function ConfigPanel({
@@ -52,6 +56,8 @@ export default function ConfigPanel({
   modelStats,
   modelName = "bear.stl",
   uploadedFile: externalFile = null,
+  buildVolume,
+  isOversized,
 }: ConfigPanelProps) {
   // Print type toggle
   const [printType, setPrintType] = useState<PrintType>("FDM");
@@ -82,7 +88,13 @@ export default function ConfigPanel({
 
   useEffect(() => {
     async function loadMats() {
-      const { data, error } = await supabase.from("materials").select("*").eq("is_active", true).order('label');
+      if (!WidgetConfig.supabaseUrl || !WidgetConfig.supabaseAnonKey) {
+        console.warn("Configurator materials unavailable: Supabase widget configuration is missing");
+        setLoadingMaterials(false);
+        return;
+      }
+      const client = createClient(WidgetConfig.supabaseUrl, WidgetConfig.supabaseAnonKey);
+      const { data, error } = await client.from("materials").select("*").eq("is_active", true).order('label');
       if (error) {
         console.error("Error loading materials:", error);
       }
@@ -247,10 +259,13 @@ export default function ConfigPanel({
         </div>
 
         {/* Build volume info */}
+        {isOversized && (
+          <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400" role="alert">
+            This model exceeds the configured {printType} printer build volume. Contact the print shop to confirm if your part can be produced.
+          </div>
+        )}
         <div className="text-[10px] text-muted-foreground/60 text-center tracking-wide">
-          {printType === "FDM"
-            ? "Max build: 330L × 240W × 300H mm"
-            : "Max build: 200L × 125W × 210H mm"}
+          {`Max build: ${buildVolume.x}L × ${buildVolume.y}W × ${buildVolume.z}H mm`}
         </div>
 
         {loadingMaterials ? (

@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { LogOut, Plus, Save, Trash2, Edit, Sliders } from 'lucide-react';
+import BuildVolumeSettings from '@/components/BuildVolumeSettings';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
 
@@ -397,6 +398,7 @@ export default function AdminDashboard() {
           </TabsContent>
           
           <TabsContent value="settings">
+            <BuildVolumeSettings />
             <div className="bg-card rounded-xl shadow-sm border border-border p-6">
               <div className="mb-6">
                 <h2 className="text-lg font-semibold text-foreground">Global Pricing Variables</h2>
@@ -406,7 +408,7 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <div className="space-y-6 max-w-xl">
-                {settings.filter((s) => !s.key.startsWith('infill_multiplier_')).map((setting) => {
+                {settings.filter((s) => !s.key.startsWith('infill_multiplier_') && !s.key.startsWith('build_volume_')).map((setting) => {
                   const descriptions: Record<string, string> = {
                     material_multiplier_Y: 'Y — Material multiplier. Applied to raw material cost (e.g. 2.0 = 2× the material cost).',
                     run_time_multiplier_W: 'W — Run time multiplier in $/hour. Charged per hour of machine print time (e.g. 1.25 = $1.25/hr).',

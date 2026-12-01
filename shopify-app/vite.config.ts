@@ -8,6 +8,9 @@ Object.assign(process.env, loadEnv("development", process.cwd(), ""));
 // @ts-check
 /** @type {import('@remix-run/dev').AppConfig} */
 export default defineConfig({
+  // The Shopify Admin uses compiled Polaris CSS, not the parent site Tailwind pipeline.
+  // Inline PostCSS config prevents Vite from loading ../postcss.config.js.
+  css: { postcss: { plugins: [] } },
   plugins: [
     remix({
       ignoredRouteFiles: ["**/.*"],
